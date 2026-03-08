@@ -1,0 +1,183 @@
+# ============================================================================
+# Kconfig — Configuration options for esp32-ddnsupdater
+# ============================================================================
+#
+# This file DECLARES the application's own configuration options.
+# It acts as a "schema" or "contract" defining:
+#   - Which options exist
+#   - Their types (string, int, bool)
+#   - Default values
+#   - Constraints (range, depends on)
+#   - Documentation for the user
+#
+# FULL CONFIGURATION FLOW:
+# ────────────────────────
+#   Kconfig (this file)       → Defines options and their defaults
+#        ↓
+#   prj.conf                  → Developer assigns values
+#        ↓
+#   boards/<board>.conf       → Board-specific settings (automatic)
+#        ↓
+#   overlay-*.conf            → Optional features (debug, TLS, etc.)
+#        ↓
+#   credentials.conf          → Secrets (gitignored, via EXTRA_CONF_FILE)
+#        ↓
+#   CLI (-- -DCONFIG_XXX=val) → One-off overrides from the terminal
+#        ↓
+#   build/.config              → Final merged result
+#        ↓
+#   autoconf.h                 → Generated #defines for the C compiler
+#
+# HOW TO VIEW THESE OPTIONS INTERACTIVELY:
+# ─────────────────────────────────────────
+#   west build -t menuconfig --build-dir build
+#
+#   Navigate to the "DDNS Updater" menu to view and modify all these
+#   options with a terminal-based graphical interface.
+#
+# ============================================================================
+
+# ── Import the full Zephyr Kconfig tree ───────────────────────────────────
+source "Kconfig.zephyr"
+
+# ── Main application menu ─────────────────────────────────────────────────
+menu "DDNS Updater"
+
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                        WiFi Credentials                                 │
+# │                                                                         │
+# │  NOTE: Defaults are intentionally empty. Real values should be          │
+# │  provided in a credentials.conf file (gitignored) or via CLI:          │
+# │    -- -DCONFIG_DDNS_WIFI_SSID="MyNetwork"                              │
+# │                                                                         │
+# │  NEVER put real credentials in the defaults of this file.               │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+config DDNS_WIFI_SSID
+	string "WiFi SSID"
+	default ""
+	help
+	  Name (SSID) of the 2.4 GHz WiFi network to connect to.
+
+	  Example: "MyWiFiNetwork"
+
+	  Defined in credentials.conf or via CLI:
+	    -- -DCONFIG_DDNS_WIFI_SSID="MyWiFiNetwork"
+
+config DDNS_WIFI_PASS
+	string "WiFi passphrase (WPA2)"
+	default ""
+	help
+	  WPA2 password for the WiFi network.
+
+	  Defined in credentials.conf or via CLI:
+	    -- -DCONFIG_DDNS_WIFI_PASS="MyPassword"
+
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                      DuckDNS Configuration                              │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+config DDNS_DOMAIN
+	string "DuckDNS domain"
+	default ""
+	help
+	  DuckDNS domain to keep updated.
+
+	  Example: "myhost.duckdns.org"
+
+	  Obtained from: https://www.duckdns.org/domains
+
+config DDNS_TOKEN
+	string "DuckDNS API token"
+	default ""
+	help
+	  DuckDNS API UUID token. Obtained from the DuckDNS dashboard
+	  after logging in.
+
+	  Format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+
+	  Defined in credentials.conf or via CLI:
+	    -- -DCONFIG_DDNS_TOKEN="my-token-uuid"
+
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                        Operational Parameters                           │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+config DDNS_CHECK_INTERVAL_SEC
+	int "Public IP check interval (seconds)"
+	default 60
+	range 5 3600
+	help
+	  How often the DDNS module queries the public IP (in seconds).
+
+	  Recommended values:
+	    10-30   → For testing/debug (high traffic to api.ipify.org)
+	    60-300  → For production (balance between latency and traffic)
+	    300+    → For very stable IPs (saves battery/data)
+
+config DDNS_LOG_LEVEL
+	int "Log level for ddns_updater modules"
+	default 3
+	range 0 4
+	help
+	  Log level for ALL application modules (main, wifi, ddns, http).
+
+	  Available levels:
+	    0 = OFF  — No logs (silent production)
+	    1 = ERR  — Critical errors only
+	    2 = WRN  — Errors + warnings
+	    3 = INF  — Operational info (recommended for production)
+	    4 = DBG  — Everything, including detailed debug (development only)
+
+	  Can be overridden at build time:
+	    west build ... -- -DCONFIG_DDNS_LOG_LEVEL=4
+
+	  Or using the debug overlay:
+	    west build ... -- -DOVERLAY_CONFIG="overlay-debug.conf"
+
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │                      Advanced Network Parameters                        │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+config DDNS_WIFI_RETRY_BASE_SEC
+	int "WiFi retry base delay (seconds)"
+	default 5
+	range 1 30
+	help
+	  Base delay between WiFi connection retries.
+	  Used with exponential backoff: delay = base * 2^(attempts-1)
+	  Capped by DDNS_WIFI_RETRY_MAX_SEC.
+
+config DDNS_WIFI_RETRY_MAX_SEC
+	int "WiFi retry max delay (seconds)"
+	default 60
+	range 10 600
+	help
+	  Maximum delay between WiFi connection retries.
+	  Exponential backoff will never exceed this value.
+
+config DDNS_WIFI_CONNECT_TIMEOUT_SEC
+	int "WiFi connect timeout (seconds)"
+	default 15
+	range 5 60
+	help
+	  Maximum time to wait for a WiFi connection before retrying.
+	  Increase this if your router is slow to respond.
+
+config DDNS_SOCKET_RECV_TIMEOUT_MS
+	int "Socket receive timeout (milliseconds)"
+	default 10000
+	range 1000 30000
+	help
+	  Timeout for recv() on HTTP connections. Prevents the firmware
+	  from blocking indefinitely if a server does not respond.
+
+config DDNS_BACKOFF_MAX_SEC
+	int "DDNS failure backoff max (seconds)"
+	default 300
+	range 30 3600
+	help
+	  Maximum backoff between retries when fetching the public IP
+	  or updating DuckDNS fails.
+
+endmenu
